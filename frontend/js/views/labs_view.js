@@ -19,10 +19,14 @@ window.OALabs = {
     },
     rowClass(row) {
       const s = row.status;
-      if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
-      if (s === "draft" || s === "open" || s === "running") return "row-warn";
-      if (s === "rejected" || s === "voided") return "row-bad";
+      if (s === "busy") return "row-warn";
+      if (s === "calibrating") return "row-bad";
+      if (s === "idle") return "row-ok";
       return "";
+    },
+    handover(row) {
+      // 交班附跑次状态表：未完跑次点名禁证。
+      return `在检 ${row.running_assays || 0} · 待开 ${row.pending_assays || 0} · 完结 ${row.done_ready_assays || 0} · ${row.delivery_state || "空闲"}`;
     }
   },
   template: `
@@ -35,20 +39,21 @@ window.OALabs = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>name</th><th>location</th><th>instrument</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>name</th><th>location</th><th>instrument</th><th>status</th><th>台位交割/交班跑次状态</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
             <td>{{ row.code }}</td><td>{{ row.name }}</td><td>{{ row.location }}</td><td>{{ row.instrument }}</td><td>{{ row.status }}</td>
+            <td>{{ handover(row) }}</td>
           </tr>
         </tbody>
       </table>
       <p class="foot" v-if="!filtered.length">暂无记录。</p>
-      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/labs</p>
+      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/labs · 交班须附跑次状态表</p>
     </div>
     <section class="panel help">
       <h3>业务提示</h3>
-      <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
-      <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
+      <p>台位交割只认已签完结戳的跑次；未完跑次点名禁证。</p>
+      <p>化验班长禁止抢证；跑次出证互斥败方只痕，证册不动。</p>
     </section>
   </div>`
 };

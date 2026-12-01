@@ -25,10 +25,16 @@ PRODUCT_META = {
 
 def connect() -> sqlite3.Connection:
     DATA.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def begin_write(conn: sqlite3.Connection) -> None:
+    """化验跑次出证互斥：写事务串行化，先争用后口径。"""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
 
 
 SCHEMA = """
@@ -179,6 +185,20 @@ CREATE TABLE IF NOT EXISTS sessions(
   token TEXT PRIMARY KEY,
   username TEXT NOT NULL,
   role TEXT NOT NULL,
+  created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assay_done_stamps(
+  id INTEGER PRIMARY KEY,
+  assay_run_id INTEGER NOT NULL REFERENCES assay_runs(id),
+  run_code TEXT NOT NULL,
+  finished_at REAL NOT NULL,
+  cu_pct REAL,
+  fe_pct REAL,
+  au_gpt REAL,
+  s_pct REAL,
+  operator TEXT NOT NULL DEFAULT '',
+  signed_by TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
   created_at REAL NOT NULL
 );
 """
@@ -409,13 +429,55 @@ def seed(conn: sqlite3.Connection) -> None:
                 _t(row.get("created_at", anchor)),
             ),
         )
+    # 种子完成批补写完结戳：库内 completed 跑次必须有戳，旧库启动时同样补齐。
+    for row in conn.execute(
+        "SELECT * FROM assay_runs WHERE status='completed' AND finished_at IS NOT NULL ORDER BY id"
+    ).fetchall():
+        _backfill_done_stamp(conn, row)
     conn.commit()
+
+
+def _backfill_done_stamp(conn: sqlite3.Connection, run: sqlite3.Row) -> None:
+    if conn.execute(
+        "SELECT id FROM assay_done_stamps WHERE assay_run_id=?", (run["id"],)
+    ).fetchone():
+        return
+    conn.execute(
+        "INSERT INTO assay_done_stamps(assay_run_id,run_code,finished_at,cu_pct,fe_pct,au_gpt,s_pct,"
+        "operator,signed_by,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            run["id"],
+            run["code"],
+            run["finished_at"],
+            run["cu_pct"],
+            run["fe_pct"],
+            run["au_gpt"],
+            run["s_pct"],
+            run["operator"],
+            run["operator"],
+            "历史完成批补戳",
+            run["finished_at"],
+        ),
+    )
 
 
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
         seed(conn)
+        reconcile_done_stamps(conn)
+
+
+def reconcile_done_stamps(conn: sqlite3.Connection) -> int:
+    """旧库兼容：completed 且已写 finished_at、但缺戳的跑次补戳。"""
+    rows = conn.execute(
+        "SELECT * FROM assay_runs WHERE status='completed' AND finished_at IS NOT NULL "
+        "AND id NOT IN (SELECT assay_run_id FROM assay_done_stamps) ORDER BY id"
+    ).fetchall()
+    for run in rows:
+        _backfill_done_stamp(conn, run)
+    conn.commit()
+    return len(rows)
 
 
 def row_to_dict(row: sqlite3.Row | None):

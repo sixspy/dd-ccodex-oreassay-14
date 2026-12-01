@@ -13,8 +13,23 @@ window.OADashboard = {
   <div class="view-dashboard">
     <h2 class="section-title">化验交割总览</h2>
     <div class="msg err" v-if="err">{{ err }}</div>
+    <div class="msg err" v-if="d && d.official_certs_unfinished_run > 0">
+      齐套预警：{{ d.official_certs_unfinished_run }} 张正式证所绑跑次未完结，不得计入齐套。
+    </div>
     <div class="grid-cards" v-if="d">
       <div class="stat" v-for="(v,k) in statMap" :key="k"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
+    </div>
+    <div class="panel" v-if="d">
+      <h3>跑次完结闸</h3>
+      <p>未完跑次禁止出证：pending/running 跑次 {{ d.assay_run_blocked_grade }} 条挂闸；已签完结戳跑次 {{ d.assay_run_done }} 条。</p>
+      <p :class="d.cert_bundle_ok ? 'hint' : 'msg err'">
+        齐套口径：正式证 {{ d.official_grade_certs }} 张，其中 {{ d.official_certs_certified }} 张跑次完结联查通过{{ d.cert_bundle_ok ? "，假绿排除。" : "，未完跑次证不得计为齐套。" }}
+      </p>
+      <div class="grid-cards">
+        <div class="stat" v-for="(v,k) in (d.assay_by_status || {})" :key="k">
+          <div class="k">跑次 {{ k }}</div><div class="v">{{ v }}</div>
+        </div>
+      </div>
     </div>
     <div class="panel" v-if="d">
       <h3>业务骨架</h3>
@@ -39,6 +54,8 @@ window.OADashboard = {
         "已封样": d.samples_sealed,
         "待封样": d.samples_draft,
         "正式证": d.official_grade_certs,
+        "跑次完结证": d.official_certs_certified,
+        "未完跑次证": d.official_certs_unfinished_run,
         "扣湿锁定": d.moisture_locked,
         "交割回写": d.settle_posted,
         "发运放行": d.ship_released,

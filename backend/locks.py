@@ -34,6 +34,11 @@ def _holder(conn, resource_key: str) -> str | None:
     return row["holder"] if row else None
 
 
+def holder_of(conn, resource_key: str) -> str | None:
+    """当前占位者（对 policies 暴露，避免下划线私名跨模块引用）。"""
+    return _holder(conn, resource_key)
+
+
 def try_acquire(conn, resource_key: str, holder: str, reason: str = "") -> bool:
     existing = _holder(conn, resource_key)
     if existing and existing != holder:
@@ -83,6 +88,17 @@ def list_active(user=Depends(current_user)):
             if h:
                 out.append({"resource_key": k["resource_key"], "holder": h})
         return out
+
+
+@router.get("/contention")
+def list_contention(user=Depends(current_user)):
+    """争用败阵痕迹：只痕，不触证册。"""
+    with connect() as conn:
+        return rows_to_list(
+            conn.execute(
+                "SELECT * FROM lock_events WHERE action='contend_lost' ORDER BY id DESC LIMIT 200"
+            ).fetchall()
+        )
 
 
 @router.post("/acquire")

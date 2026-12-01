@@ -15,6 +15,11 @@ H3_CANDIDATES = (
     "退样复检：同事务作废正式证并开复检 vs 影子作废草案",
 )
 
+# oreassay-14 主链路：化验跑次未完成禁止出证（跑次出证闸案）。
+GRADE_GATE_LOCK = "跑次出证互斥"
+RUN_DONE_STATES = ("completed",)
+RUN_OPEN_STATES = ("pending", "running")
+
 USERS = {
     "admin": {"password": "admin123", "role": "admin", "display": "化验室主任"},
     "assayer": {"password": "assay123", "role": "assayer", "display": "化验员"},

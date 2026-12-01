@@ -16,6 +16,19 @@
 2. **扣湿→交割吨**：缺扣湿锁整笔拒写交割吨 vs 影子吨位草案  
 3. **退样复检**：同事务作废正式证并开复检 vs 影子作废草案  
 
+## 主链路：化验跑次未完成禁止出证（oreassay-14）
+
+- **跑次完结戳**：化验台完成签字（`POST /api/assays/{id}/complete`）时，同事务写入 `assay_runs.finished_at` 与 `assay_done_stamps` 完结戳；两者须双写联查一致。
+- **跑次出证闸**：`POST /api/grades/official` 只接受「跑次 completed + 完结戳齐全 + 戳与跑次记录一致」；pending/running、缺戳、戳不一致一律整笔拒写，证册正式行零增。
+- **甲路（取舍落地）**：跑次未完结却出证整笔拒写，证册正式行保持空白，不留半成品证、不留审计/变更痕迹。
+- **乙路（影子草案）**：`POST /api/grades/shadow` 出证意图只落影子证，正式证区零改；跑次 done 后 `POST /api/grades/{id}/promote` 原子升正，同样受完结闸约束。
+- **一跑次一正式证**：同跑次已有 active 正式证时不得再出或再升正。
+- **并发占位键「跑次出证互斥」**：出证先争用占位键，后核口径；败方只写 `contend_lost` 痕迹，证册不动。双会话对打挂点名 `race_assay_done_grade`。
+- **总览齐套口径**：`/api/dashboard` 拆出 `official_certs_unfinished_run`（未完跑次证）与 `official_certs_certified`；前者非零时 `cert_bundle_ok=false`，不得假绿。
+- **化验台位交割**：`GET /api/labs/{id}/handover` 附跑次状态表，未完跑次点名禁证。
+- **联查**：`GET /api/audit/grade-runs` 按正式证逐张核对跑次完结戳；`GET /api/grades/stamps` 列完结戳。
+- **边界**：本闸只认本跑次 done，不混退样复检开新跑次；退样作废走 `POST /api/rejects` 原路径。
+
 ## 技术栈
 
 FastAPI + Vue3 CDN SPA + SQLite，单服务 Docker 交付。
@@ -38,6 +51,9 @@ cd projects/21-oreassay
 $env:PYTHONPATH="backend"
 python -m pytest
 ```
+
+- `pytest.ini` 收集 `test_*.py` 与 `feat_*.py`。
+- 跑次出证闸三档：`tests/feat_assay_done_write.py`（未完跑次整笔拒写）、`tests/feat_assay_done_mirage.py`（总览假绿）、`tests/feat_assay_done_race.py`（跑次出证互斥对打，挂点名 `race_assay_done_grade`）。
 
 ## Docker 一键起
 
@@ -68,7 +84,7 @@ docker compose up -d --build
 
 ## 主表
 
-mines, ore_lots, sample_seals, assay_runs, grade_certs, moisture_cuts, settle_tonnes, reject_reasays, ship_releases, lab_benches, audit_logs, lock_events, change_history
+mines, ore_lots, sample_seals, assay_runs, grade_certs, moisture_cuts, settle_tonnes, reject_reasays, ship_releases, lab_benches, audit_logs, lock_events, change_history, assay_done_stamps
 
 ## 空桩（501）
 
